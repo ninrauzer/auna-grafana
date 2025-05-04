@@ -1,0 +1,66 @@
+pais:
+Colombia,Mexico,Peru
+
+
+
+host_selector:
+
+
+import "strings"
+
+from(bucket: "meta")
+  |> range(start: 0)
+  |> filter(fn: (r) => r["_measurement"] == "inventario")
+    |> filter(fn: (r) => r["Pais"] == "${pais}" )
+  |> filter(fn: (r) => exists r.host_name and r.host_name != "" and exists r.IP and r.IP != "")
+  |> map(fn: (r) => ({
+    _value: strings.trim(v: r.host_name, cutset: " ") + " (" + strings.trim(v: r.IP, cutset: " ") + ")"
+  }))
+ 
+  |> group()
+  |> distinct()
+  |> sort(columns: ["_value"])
+
+
+  Como buscar:
+
+  
+import "strings"
+
+
+selected = "AUNDELBKP (10.41.191.34)"
+
+// 1) Partimos en “host (IP)”
+parts    = strings.split(v: selected, t: " (")
+// parts[0] = "AUNDELBKP"
+// parts[1] = "10.41.191.34)"
+
+hostName = strings.trim(v: parts[0],   cutset: " ")
+ipWithPar = strings.trim(v: parts[1],   cutset: " ")
+hostIP   = strings.trimSuffix(v: ipWithPar, suffix: ")")
+
+from(bucket: "hoststatus")
+  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
+
+  // 2) Medición y campo
+  |> filter(fn: (r) =>
+      r._measurement == "nagios_hosts_tlg" and
+      r._field       == "lost"
+    )
+
+  // 3) Sólo filas con host_name y address válidos
+  |> filter(fn: (r) =>
+      exists r.host_name  and r.host_name  != "" and
+      exists r.address    and r.address    != ""
+    )
+
+  // 4) Comparamos exacto host + IP
+  |> filter(fn: (r) =>
+      strings.trim(v: r.host_name, cutset: " ") == hostName and
+      strings.trim(v: r.address,   cutset: " ") == hostIP
+    )
+
+  |> rename(columns: {_value: "Lost Packets"})
+  |> drop(columns: ["_measurement", "_field", "host", "_start", "_stop"])
+  |> group(columns: [])
+  |> yield(name: "mean")
